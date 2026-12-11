@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -99,6 +99,7 @@ SECTIONS = {
     "risk_factors": (r"item\s*1a\.?\s*risk\s*factors", r"item\s*1b\.?|item\s*2\.?\s*properties"),
     "mda": (r"item\s*7\.?\s*management", r"item\s*7a\.?|item\s*8\.?\s*financial"),
 }
+INVALID_FILING_ID = "Invalid filing_id. Use the exact value from search_filings."
 
 
 def extract_section(text: str, section: str) -> str:
@@ -117,11 +118,11 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=READ_ONLY)
     def get_news(
         ticker: str,
-        days: int = Field(default=7, ge=1, le=60),
-        max_items: int = Field(default=10, ge=1, le=25),
+        days: Annotated[int, Field(ge=1, le=60)] = 7,
+        max_items: Annotated[int, Field(ge=1, le=25)] = 10,
         exchange: Literal["NSE", "BSE"] | None = None,
     ) -> dict:
-        """Recent headlines for a stock with publisher and timestamp. Returns headlines/summaries only."""
+        """Recent headlines for a stock with publisher and timestamp. Returns up to 25 available headlines."""
         symbol = P.normalize_ticker(ticker, exchange)
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         items = []
@@ -152,7 +153,7 @@ def register(mcp: FastMCP) -> None:
     def search_filings(
         ticker: str = Field(description="US ticker, e.g. 'AAPL'. Indian companies are not covered yet."),
         form_type: Literal["10-K", "10-Q", "8-K", "20-F", "6-K", "DEF 14A"] = "10-K",
-        limit: int = Field(default=5, ge=1, le=15),
+        limit: Annotated[int, Field(ge=1, le=15)] = 5,
     ) -> dict:
         """List recent SEC filings of a given type. Returns a `filing_id` to pass to get_filing_section."""
         cik = _cik_for(ticker)
@@ -177,26 +178,39 @@ def register(mcp: FastMCP) -> None:
     def get_filing_section(
         filing_id: str = Field(description="The filing_id returned by search_filings"),
         section: Literal["business", "risk_factors", "mda"] = "risk_factors",
-        offset: int = Field(default=0, ge=0, description="Character offset, for reading long sections in pages"),
-        max_chars: int = Field(default=8000, ge=1000, le=20000),
+        offset: Annotated[int, Field(ge=0, description="Character offset, for reading long sections in pages")] = 0,
+        max_chars: Annotated[int, Field(ge=1000, le=20000)] = 8000,
     ) -> dict:
         """Read one section of a 10-K (business, risk factors, MD&A) in pages. Check `has_more` and call again
         with the next offset to continue."""
         try:
             cik, acc, doc = filing_id.split("|")
-            int(cik)
         except ValueError:
-            raise ValueError("Invalid filing_id. Use the exact value from search_filings.")
-        if not re.fullmatch(r"[\d-]+", acc) or "/" in doc or ".." in doc:
-            raise ValueError("Invalid filing_id.")
+            raise ValueError(INVALID_FILING_ID) from None
+        if (
+            not cik.isdigit()
+            or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc)
+            or not re.fullmatch(r"[A-Za-z0-9._-]+", doc)
+            or ".." in doc
+        ):
+            raise ValueError(INVALID_FILING_ID)
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/{doc}"
-        text = _fetch_doc(url)
+        try:
+            text = _fetch_doc(url)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise ValueError(
+                    f"Filing not found on SEC EDGAR for filing_id '{filing_id}'. "
+                    "Re-run search_filings to get a current filing_id."
+                ) from None
+            raise
         sec = extract_section(text, section)
         if not sec:
             raise ValueError(f"Could not locate '{section}' in this document. It may not be a 10-K "
                              "(10-Qs use different item numbers) or its layout is unusual.")
         chunk = sec[offset: offset + max_chars]
+        next_offset = min(offset + max_chars, len(sec))
         return P.wrap(
             {"text": chunk, "offset": offset, "returned_chars": len(chunk), "section_total_chars": len(sec),
-             "has_more": offset + max_chars < len(sec), "next_offset": offset + max_chars},
+             "has_more": next_offset < len(sec), "next_offset": next_offset},
             source=f"SEC EDGAR {url}", section=section, warning=UNTRUSTED)

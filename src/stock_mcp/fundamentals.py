@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import operator
-from typing import Literal
+from typing import Annotated, Literal
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
@@ -31,8 +31,13 @@ DEFAULT_UNIVERSE = [
     "SUNPHARMA.NS", "TITAN.NS", "WIPRO.NS", "NESTLEIND.NS", "ULTRACEMCO.NS", "HCLTECH.NS",
 ]
 
-NOTE_RATIOS = ("roe/margins/growth/dividend_yield units vary by provider: treat values as fractions "
-               "(0.15 = 15%) unless clearly otherwise; debt_to_equity is usually in percent (50 = 0.5x).")
+NOTE_RATIOS = (
+    "roe, roa, profit_margin, operating_margin, gross_margin, revenue_growth, earnings_growth, and "
+    "dividend_yield are fractions (0.15 = 15%; dividend_yield is normalized so 1.49% = 0.0149). "
+    "debt_to_equity is percent-like (50 = 0.5x), may be derived from balance-sheet debt/equity when "
+    "Yahoo omits it, and can be unavailable. pe, forward_pe, peg, pb, ps, ev_to_ebitda, and current_ratio "
+    "are multiples; beta is unitless; price and market_cap use the provider's reported currency units."
+)
 
 
 class Filter(BaseModel):
@@ -47,7 +52,7 @@ def register(mcp: FastMCP) -> None:
         ticker: str,
         statement: Literal["income", "balance", "cashflow"] = "income",
         period: Literal["annual", "quarterly"] = "annual",
-        max_periods: int = Field(default=4, ge=1, le=8),
+        max_periods: Annotated[int, Field(ge=1, le=8)] = 4,
         items: list[str] | None = Field(default=None, description="Optional substrings to keep only matching line items, e.g. ['Total Revenue', 'Net Income']"),
         exchange: Literal["NSE", "BSE"] | None = None,
     ) -> dict:
@@ -95,7 +100,7 @@ def register(mcp: FastMCP) -> None:
     async def screen_stocks(
         filters: list[Filter] = Field(min_length=1, max_length=6),
         universe: list[str] | None = Field(default=None, description="Tickers to screen. Defaults to ~20 NIFTY large caps."),
-        limit: int = Field(default=10, ge=1, le=30),
+        limit: Annotated[int, Field(ge=1, le=30)] = 10,
         ctx: Context = None,
     ) -> dict:
         """Filter a list of stocks by ratio conditions, e.g. pe < 25 AND roe > 0.15. Reports progress while scanning.

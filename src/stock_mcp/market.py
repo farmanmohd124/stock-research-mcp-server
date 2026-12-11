@@ -1,7 +1,7 @@
 """Market data tools: search_ticker, get_quote, get_price_history."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 from mcp.server.fastmcp import FastMCP
@@ -16,7 +16,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=READ_ONLY)
     def search_ticker(query: str = Field(description="Company name or partial symbol, e.g. 'Reliance' or 'infosys'"),
-                      max_results: int = Field(default=6, ge=1, le=10)) -> dict:
+                      max_results: Annotated[int, Field(ge=1, le=10)] = 6) -> dict:
         """Resolve a company name to ticker symbols. Call this FIRST when you are not certain of the exact symbol.
         NSE symbols end in .NS and BSE symbols in .BO (e.g. RELIANCE.NS)."""
         quotes = P.search_symbols(query.strip(), max_results)
@@ -46,7 +46,7 @@ def register(mcp: FastMCP) -> None:
         ticker: str,
         period: Literal["1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "max"] = "6mo",
         interval: Literal["1d", "1wk", "1mo"] = "1d",
-        max_rows: int = Field(default=40, ge=5, le=200, description="Max OHLCV rows returned (evenly sampled)"),
+        max_rows: Annotated[int, Field(ge=5, le=200, description="Max OHLCV rows returned (evenly sampled)")] = 40,
         exchange: Literal["NSE", "BSE"] | None = None,
     ) -> dict:
         """OHLCV history, compacted: summary statistics plus an evenly sampled set of rows (adjusted prices)."""

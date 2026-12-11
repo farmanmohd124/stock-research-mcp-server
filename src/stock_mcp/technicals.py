@@ -1,7 +1,7 @@
 """Technical tools: get_technical_indicators, detect_trend."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import pandas as pd
 from mcp.server.fastmcp import FastMCP
@@ -30,6 +30,9 @@ def register(mcp: FastMCP) -> None:
         Uses 2 years of daily data so 200-day averages are available."""
         symbol = P.normalize_ticker(ticker, exchange)
         close = P.fetch_history(symbol, "2y", "1d")["Close"].copy()
+        close = close.dropna()
+        if close.empty:
+            raise ValueError(f"No valid closing prices for '{symbol}'.")
         last = float(close.iloc[-1])
         out: dict = {"last_close": last}
         signals: list[str] = []
@@ -63,7 +66,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=READ_ONLY)
     def detect_trend(
         ticker: str,
-        lookback_days: int = Field(default=60, ge=20, le=250, description="Window for support/resistance"),
+        lookback_days: Annotated[int, Field(ge=20, le=250, description="Window for support/resistance")] = 60,
         exchange: Literal["NSE", "BSE"] | None = None,
     ) -> dict:
         """Trend label (uptrend/downtrend/mixed) from price vs 50/200-day averages, plus simple support and

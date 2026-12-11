@@ -68,6 +68,8 @@ def cached(ttl: float):
             with _cache_lock:
                 hit = _cache.get(key)
                 if hit and now - hit[0] < ttl:
+                    if fn.__name__ in ("fetch_fast", "_search_symbols_cached"):
+                        log.info("Provider cache hit: %s", fn.__name__)
                     return hit[1]
             _throttle()
             val = fn(*args)
@@ -151,13 +153,22 @@ def fetch_statement(symbol: str, attr: str) -> pd.DataFrame:
 
 @cached(600)
 def fetch_news(symbol: str) -> list:
-    return yf.Ticker(symbol).news or []
+    ticker = yf.Ticker(symbol)
+    get_news = getattr(ticker, "get_news", None)
+    if get_news is not None:
+        return get_news(count=25) or []
+    return ticker.news or []
 
 
-@cached(1800)
-def search_symbols(query: str, n: int) -> list[dict]:
+@cached(300)
+def _search_symbols_cached(query: str, n: int) -> list[dict]:
     res = yf.Search(query, max_results=n)
     return list(res.quotes or [])
+
+
+def search_symbols(query: str, n: int) -> list[dict]:
+    normalized_query = " ".join(query.split()).casefold()
+    return _search_symbols_cached(normalized_query, n)
 
 
 def did_you_mean(symbol: str) -> str:
@@ -200,6 +211,36 @@ RATIO_KEYS = {
 def key_ratios(symbol: str) -> dict:
     info = fetch_info(symbol)
     out = {k: info.get(v) for k, v in RATIO_KEYS.items()}
+    dividend_yield = out["dividend_yield"]
+    if dividend_yield is not None:
+        dividend_yield = float(dividend_yield)
+        if math.isfinite(dividend_yield) and dividend_yield > 1:
+            dividend_yield /= 100
+        out["dividend_yield"] = dividend_yield
+    if out["debt_to_equity"] is None or pd.isna(out["debt_to_equity"]):
+        try:
+            balance_sheet = fetch_statement(symbol, "balance_sheet")
+            debt_row = "Total Debt" if "Total Debt" in balance_sheet.index else None
+            equity_row = next(
+                (name for name in (
+                    "Stockholders Equity",
+                    "Common Stock Equity",
+                    "Total Stockholder Equity",
+                    "Total Equity Gross Minority Interest",
+                ) if name in balance_sheet.index),
+                None,
+            )
+            if debt_row and equity_row:
+                for column in balance_sheet.columns:
+                    debt = balance_sheet.at[debt_row, column]
+                    equity = balance_sheet.at[equity_row, column]
+                    if pd.notna(debt) and pd.notna(equity) and float(equity) != 0:
+                        ratio = float(debt) / float(equity) * 100
+                        if math.isfinite(ratio):
+                            out["debt_to_equity"] = ratio
+                            break
+        except Exception as exc:
+            log.warning("Could not derive debt_to_equity for %s from its balance sheet: %s", symbol, exc)
     out.update({
         "name": info.get("longName") or info.get("shortName"),
         "sector": info.get("sector"),

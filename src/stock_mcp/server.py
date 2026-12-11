@@ -4,7 +4,9 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from pathlib import Path
 
+from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
 from . import analysis, fundamentals, market, news_filings, portfolio, prompts, technicals
@@ -21,7 +23,15 @@ for module in (market, fundamentals, technicals, news_filings, portfolio, analys
     module.register(mcp)
 
 
+def _dotenv_path() -> Path:
+    project_env = Path(__file__).resolve().parents[2] / ".env"
+    if project_env.is_file():
+        return project_env
+    return Path.cwd() / ".env"
+
+
 def main() -> None:
+    load_dotenv(_dotenv_path(), override=False)
     # stdout is the protocol channel for stdio transport: log to stderr only.
     logging.basicConfig(stream=sys.stderr, level=os.getenv("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
