@@ -1,5 +1,8 @@
 # stock-research-mcp
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/farmanmohd124-stock-research-mcp-server-7z3dzc?v=bd8fd823de8d08796871a16e4f34fe00)](https://m8ven.ai/mcp/farmanmohd124-stock-research-mcp-server-7z3dzc?s=readme)
+
+
 An MCP server that gives Claude live, citable stock-research tools for Indian (NSE/BSE) and US markets.
 
 **No LLM API key needed.** The server only fetches and computes data. The LLM runs in the client
